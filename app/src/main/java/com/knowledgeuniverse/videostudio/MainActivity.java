@@ -29,9 +29,9 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().setStatusBarColor(navy);getWindow().setNavigationBarColor(navy);showHome();}
     private void showHome(){
         if(browser!=null){browser.stopLoading();browser.destroy();browser=null;}
-        root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(navy);setContentView(root);
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(navy);setContentView(root);
         ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
-        home=new LinearLayout(this);home.setOrientation(1);home.setPadding(dp(22),dp(25),dp(22),dp(25));scroll.addView(home);
+        home=new LinearLayout(this);home.setOrientation(LinearLayout.VERTICAL);home.setPadding(dp(22),dp(25),dp(22),dp(25));scroll.addView(home);
         TextView brand=text("KNOWLEDGE UNIVERSE",13);brand.setTextColor(teal);home.addView(brand);
         home.addView(text("Video Studio",32));TextView intro=text("Create narrated engineering videos with Kokoro and the Colab CPU backend.",16);intro.setPadding(0,dp(8),0,dp(22));home.addView(intro);
         home.addView(text("Colab studio HTTPS link",16));
@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
     private boolean sameOrigin(Uri u){return u!=null&&server!=null&&"https".equalsIgnoreCase(u.getScheme())&&server.getHost().equalsIgnoreCase(u.getHost())&&port(server)==port(u);}
     private int port(Uri u){return u.getPort()==-1?443:u.getPort();}
     private void connect(){server=validated(serverInput.getText().toString());if(server==null)return;getPreferences(MODE_PRIVATE).edit().putString("server",server.toString()).apply();
-        root.removeAllViews();LinearLayout bar=new LinearLayout(this);bar.setOrientation(0);bar.setPadding(dp(6),dp(4),dp(6),dp(4));bar.addView(button("Settings",v->showHome()),new LinearLayout.LayoutParams(0,dp(52),1));bar.addView(button("Reload",v->browser.reload()),new LinearLayout.LayoutParams(0,dp(52),1));bar.addView(button("Browser",v->openExternal(server)),new LinearLayout.LayoutParams(0,dp(52),1));root.addView(bar);
+        root.removeAllViews();LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setPadding(dp(6),dp(4),dp(6),dp(4));bar.addView(button("Settings",v->showHome()),new LinearLayout.LayoutParams(0,dp(52),1));bar.addView(button("Reload",v->browser.reload()),new LinearLayout.LayoutParams(0,dp(52),1));bar.addView(button("Browser",v->openExternal(server)),new LinearLayout.LayoutParams(0,dp(52),1));root.addView(bar);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress,new LinearLayout.LayoutParams(-1,dp(4)));
         browser=new WebView(this);browser.setBackgroundColor(navy);root.addView(browser,new LinearLayout.LayoutParams(-1,0,1));
         WebSettings settings=browser.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);settings.setSupportMultipleWindows(false);settings.setSafeBrowsingEnabled(true);CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false);

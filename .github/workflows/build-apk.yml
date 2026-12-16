@@ -8,29 +8,65 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+      - name: Verify and prepare Android SDK
+        shell: bash
+        run: |
+          test -n "$ANDROID_HOME"
+          command -v sdkmanager
+          sdkmanager --install 'platforms;android-35' 'build-tools;34.0.0'
+          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - name: Verify APK signature and checksum
+        shell: bash
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
-          sha256sum "$APK" > app/build/outputs/apk/debug/app-debug.apk.sha256
+          mkdir -p dist
+          cp "$APK" dist/Video-Studio-debug.apk
+          cd dist
+          sha256sum Video-Studio-debug.apk > Video-Studio-debug.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: HIL-Video-Studio-debug-APK
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/app-debug.apk.sha256
+          path: dist/
           if-no-files-found: error
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HIL-Video-Studio-debug-APK
+          path: dist
+      - name: Publish validated debug prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_SHA: ${{ github.sha }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        shell: bash
+        run: |
+          cd dist
+          sha256sum -c Video-Studio-debug.apk.sha256
+          TAG="v0.1.0-preview.${BUILD_NUMBER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Video-Studio-debug.apk Video-Studio-debug.apk.sha256 --clobber
+          else
+            gh release create "$TAG" Video-Studio-debug.apk Video-Studio-debug.apk.sha256 --target "$BUILD_SHA" --prerelease --title "Video Studio preview ${BUILD_NUMBER}" --notes "Debug-signed APK. Requires the running Colab video backend. Compilation, lint task and APK signature checks passed; physical device and backend integration testing remain pending."
+          fi

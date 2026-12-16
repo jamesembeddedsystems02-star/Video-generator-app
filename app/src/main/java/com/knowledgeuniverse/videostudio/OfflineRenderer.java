@@ -50,21 +50,51 @@ final class OfflineRenderer {
         if(!video)return;
         File silent=new File(dir,"silent.mp4"),a=new File(dir,"audio.m4a");
         p.update("Encoding local voice to AAC…");encodeAudio(bytes,rate,ch,a,cancel);
-        p.update("Rendering local video…");encodeVideo(title,lines,imgs,start,rate,hd?1920:1280,hd?1080:720,hd?30:15,silent,cancel,p);
+        p.update("Rendering local video…");encodeVideo(title,lines,imgs,start,rate,hd?1080:720,hd?1920:1280,30,silent,cancel,p);
         check(cancel);mux(silent,a,new File(dir,"video.mp4"),cancel);
     }
     static Bitmap card(String title,String text,int index,int count,int w,int h,File image){
-        Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.scale(w/1280f,h/720f);
-        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);c.drawColor(0xff0b1727);p.setColor(0xff18304b);c.drawRoundRect(35,112,1245,656,28,28,p);
-        p.setColor(0xff34d399);p.setTextSize(21);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));c.drawText("KNOWLEDGE UNIVERSE  /  SCENE "+(index+1)+" OF "+count,56,46,p);
-        p.setColor(Color.WHITE);p.setTextSize(30);String t=title.length()>80?title.substring(0,80):title;c.drawText(android.text.TextUtils.ellipsize(t,new TextPaint(p),1168,android.text.TextUtils.TruncateAt.END).toString(),56,88,p);
-        int tx=76,ty=170,tw=1125,maxH=430;
-        if(image!=null){Bitmap im=BitmapFactory.decodeFile(image.getAbsolutePath());if(im!=null){RectF r=new RectF(64,150,624,617);float scale=Math.min(r.width()/im.getWidth(),r.height()/im.getHeight());float iw=im.getWidth()*scale,ih=im.getHeight()*scale;c.drawBitmap(im,null,new RectF(r.centerX()-iw/2,r.centerY()-ih/2,r.centerX()+iw/2,r.centerY()+ih/2),p);im.recycle();tx=666;tw=533;}}
-        TextPaint tp=new TextPaint(Paint.ANTI_ALIAS_FLAG);tp.setColor(Color.WHITE);tp.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
-        StaticLayout l=null;for(int size=44;size>=24;size-=2){tp.setTextSize(size);l=StaticLayout.Builder.obtain(text,0,text.length(),tp,tw).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true).setLineSpacing(4,1.08f).build();if(l.getHeight()<=maxH)break;}
-        c.save();c.translate(tx,ty);if(l!=null)l.draw(c);c.restore();
-        p.setColor(0xff40536b);c.drawRoundRect(56,681,1224,693,6,6,p);p.setColor(0xff34d399);c.drawRoundRect(56,681,56+1168f*(index+1)/count,693,6,6,p);
+        Bitmap im=image==null?null:BitmapFactory.decodeFile(image.getAbsolutePath());
+        try{return drawFrame(title,text,index,count,w,h,im,0.7f,0.0f);}finally{if(im!=null)im.recycle();}
+    }
+    private static Bitmap drawFrame(String title,String text,int index,int count,int w,int h,Bitmap image,float progress,float total){
+        Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.scale(w/720f,h/1280f);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        c.drawColor(0xff101827);
+        p.setShader(new LinearGradient(0,0,720,1280,new int[]{0xff14283d,0xff101827,0xff0c1422},null,Shader.TileMode.CLAMP));c.drawRect(0,0,720,1280,p);p.setShader(null);
+        p.setColor(0xff36dfc0);c.drawRoundRect(42,86,263,122,18,18,p);
+        p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextSize(18);p.setColor(0xff10202d);c.drawText("KNOWLEDGE UNIVERSE",54,110,p);
+        for(int j=0;j<5;j++){p.setColor(j<Math.ceil(5f*(index+1)/count)?0xff36dfc0:0xff314357);c.drawRoundRect(504+j*33,99,529+j*33,106,4,4,p);}
+        drawWrapped(c,title,42,150,636,148,50,0xfff1f5f9,true);
+        String[] words=text.trim().split("\\s+");
+        String focus=words.length>0?words[0]:"";
+        float fade=Math.min(1f,progress*7f);
+        c.save();c.translate(0,18*(1-fade));
+        if(image!=null){
+            RectF dest=new RectF(58,338,662,814);c.save();Path clip=new Path();clip.addRoundRect(dest,26,26,Path.Direction.CW);c.clipPath(clip);
+            float zoom=1.0f+0.10f*progress,scale=Math.max(dest.width()/image.getWidth(),dest.height()/image.getHeight())*zoom;
+            float iw=image.getWidth()*scale,ih=image.getHeight()*scale;
+            p.setAlpha((int)(255*fade));c.drawBitmap(image,null,new RectF(dest.centerX()-iw/2,dest.centerY()-ih/2,dest.centerX()+iw/2,dest.centerY()+ih/2),p);p.setAlpha(255);c.restore();
+        }else{
+            p.setColor(0xff172d42);c.drawRoundRect(42,355,678,799,28,28,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(0xff36dfc0);c.drawRoundRect(42,355,678,799,28,28,p);p.setStyle(Paint.Style.FILL);
+            p.setColor(0xff36dfc0);p.setTextSize(24);c.drawText("KEY POINT "+(index+1),74,411,p);
+            drawWrapped(c,text,74,458,572,302,44,0xffeff5ff,true);
+        }
+        c.restore();
+        int chunk=Math.max(1,Math.min(7,words.length)),chunks=(words.length+chunk-1)/chunk;
+        int offset=Math.min(chunks-1,(int)(progress*chunks))*chunk;
+        StringBuilder caption=new StringBuilder();for(int i=offset;i<Math.min(words.length,offset+chunk);i++){if(caption.length()>0)caption.append(' ');caption.append(words[i]);}
+        p.setColor(0xcc09131f);c.drawRoundRect(36,855,684,1045,22,22,p);
+        drawWrapped(c,caption.toString(),62,881,596,138,42,0xffffd27a,true);
+        p.setColor(0xff385266);c.drawRoundRect(42,1124,678,1132,4,4,p);
+        p.setColor(0xff36dfc0);c.drawRoundRect(42,1124,42+636*Math.max(0,Math.min(1,total)),1132,4,4,p);
         return b;
+    }
+    private static void drawWrapped(Canvas c,String text,int x,int y,int width,int height,int size,int color,boolean bold){
+        TextPaint p=new TextPaint(Paint.ANTI_ALIAS_FLAG);p.setColor(color);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
+        StaticLayout layout=null;for(int n=size;n>=18;n-=2){p.setTextSize(n);layout=StaticLayout.Builder.obtain(text,0,text.length(),p,width).setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).setLineSpacing(3,1.05f).build();if(layout.getHeight()<=height)break;}
+        c.save();c.clipRect(x,y,x+width,y+height);c.translate(x,y);if(layout!=null)layout.draw(c);c.restore();
     }
     private static final class Drain {
         final MediaCodec codec;final MediaMuxer mux;final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();int track=-1;boolean started=false,ended=false;
@@ -100,16 +130,17 @@ final class OfflineRenderer {
         else for(int y=0;y<height;y++)for(int x=0;x<width;x++)dst.put(base+y*row+x*pixel,data[offset+y*width+x]);
     }
     private static void encodeVideo(String title,List<String> lines,List<File> imgs,long[] start,int rate,int w,int h,int fps,File file,AtomicBoolean cancel,Progress p)throws Exception{
-        MediaFormat f=MediaFormat.createVideoFormat("video/avc",w,h);f.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);f.setInteger(MediaFormat.KEY_BIT_RATE,w==1920?6000000:2500000);f.setInteger(MediaFormat.KEY_FRAME_RATE,fps);f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,2);
+        MediaFormat f=MediaFormat.createVideoFormat("video/avc",w,h);f.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);f.setInteger(MediaFormat.KEY_BIT_RATE,w==1080?6000000:2500000);f.setInteger(MediaFormat.KEY_FRAME_RATE,fps);f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,2);
         MediaCodec codec=MediaCodec.createEncoderByType("video/avc");Drain d=null;
         try{codec.configure(f,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);codec.start();d=new Drain(codec,file);
-            long frames=(start[start.length-1]*fps+rate-1)/rate,frame=0;int scene=-1,area=w*h;byte[] base=null;
-            for(;frame<frames;frame++){check(cancel);long sample=frame*rate/fps;
-                if(scene<0||scene+1<lines.size()&&sample>=start[scene+1]){while(scene+1<lines.size()&&sample>=start[scene+1])scene++;if(scene<0)scene=0;File im=imgs.isEmpty()?null:imgs.get(scene%imgs.size());Bitmap b=card(title,lines.get(scene),scene,lines.size(),w,h,im);base=yuv(b,w,h);b.recycle();p.update("Rendering scene "+(scene+1)+" / "+lines.size());}
-                // Move a small luminance marker along the bottom timeline; static slide artwork is cached.
-                int markerY=h-12,marker=(int)((w-20)*frame/Math.max(1,frames-1));Arrays.fill(base,markerY*w,(markerY+4)*w,(byte)35);for(int y=markerY;y<markerY+4;y++)Arrays.fill(base,y*w+marker,y*w+marker+16,(byte)220);
+            long frames=(start[start.length-1]*fps+rate-1)/rate,frame=0;int scene=0,area=w*h;Bitmap image=null;int previous=-1;
+            try{for(;frame<frames;frame++){check(cancel);long sample=frame*rate/fps;
+                while(scene+1<lines.size()&&sample>=start[scene+1])scene++;
+                if(previous!=scene){if(image!=null)image.recycle();image=imgs.isEmpty()?null:BitmapFactory.decodeFile(imgs.get(scene%imgs.size()).getAbsolutePath());previous=scene;p.update("Rendering scene "+(scene+1)+" / "+lines.size());}
+                float progress=Math.min(0.999f,(float)(sample-start[scene])/Math.max(1,start[scene+1]-start[scene]));
+                Bitmap b=drawFrame(title,lines.get(scene),scene,lines.size(),w,h,image,progress,(float)frame/Math.max(1,frames-1));byte[] base=yuv(b,w,h);b.recycle();
                 int i=d.input(cancel);Image im=codec.getInputImage(i);if(im==null)throw new IOException("Device encoder does not expose flexible YUV input images");Image.Plane[] ps=im.getPlanes();if(ps.length!=3)throw new IOException("Unsupported encoder input format");plane(ps[0],base,0,w,h);plane(ps[1],base,area,w/2,h/2);plane(ps[2],base,area+area/4,w/2,h/2);codec.queueInputBuffer(i,0,area*3/2,frame*1000000L/fps,0);
-            }
+            }}finally{if(image!=null)image.recycle();}
             int i=d.input(cancel);codec.queueInputBuffer(i,0,0,frame*1000000L/fps,MediaCodec.BUFFER_FLAG_END_OF_STREAM);d.finish(cancel);
         }finally{try{if(d!=null)d.close();}finally{try{codec.stop();}catch(Exception ignored){}codec.release();}}
     }

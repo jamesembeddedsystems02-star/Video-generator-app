@@ -27,7 +27,7 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean cancel=new AtomicBoolean();
     private final ArrayList<File> pictures=new ArrayList<>();
     private final ArrayList<Button> actions=new ArrayList<>();
-    private EditText title,script; private TextView status,voiceStatus,imageStatus; private ImageView preview;
+    private EditText title,script,prompt; private TextView status,voiceStatus,imageStatus; private ImageView preview;
     private TextToSpeech tts; private Voice voice; private boolean busy=false; private File exportFile;
     private LinearLayout content;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
@@ -40,27 +40,31 @@ public final class MainActivity extends Activity {
         super.onCreate(state);getWindow().setStatusBarColor(0xff0b1727);
         ScrollView scroll=new ScrollView(this);content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(18),dp(20),dp(18),dp(24));content.setBackgroundColor(0xff0b1727);scroll.addView(content);setContentView(scroll);
         TextView brand=label("KNOWLEDGE UNIVERSE • OFFLINE",13);brand.setTextColor(0xff34d399);content.addView(brand);
-        content.addView(label("AI Video Studio",30));content.addView(label("No cloud or Internet permission. Install the open-source voice and optional image engines once.",15));
+        content.addView(label("Instagram Reels Creator",30));content.addView(label("Create vertical narrated reels from a topic, script and photos. Works locally after voice setup.",15));
         content.addView(label("1 / Neural voice",20));voiceStatus=label("Kokoro / Sherpa engine not connected",14);content.addView(voiceStatus);
         button("Get open-source Kokoro engine",v->link("https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html"));
         button("Connect Sherpa-ONNX voice",v->connectVoice());
         button("Choose installed voice",v->chooseVoice());
-        content.addView(label("2 / Script — one scene per line",20));
-        title=edit(getPreferences(MODE_PRIVATE).getString("title","HIL Testing"),1);
+        content.addView(label("2 / Prompt and scenes",20));
+        content.addView(label("Topic or prompt (or paste source facts)",14));prompt=edit("AUTOSAR cybersecurity",2);
+        button("Create editable reel outline",v->makeOutline());
+        content.addView(label("Title",14));
+        title=edit(getPreferences(MODE_PRIVATE).getString("title","AUTOSAR cybersecurity"),1);
+        content.addView(label("Narration — one scene per line",14));
         script=edit(getPreferences(MODE_PRIVATE).getString("script","Hardware in the loop connects a real electronic control unit to a simulated vehicle.\nThe simulator sends sensor signals and receives controller commands.\nEngineers measure the response and compare it with requirements."),5);
-        content.addView(label("3 / Offline images",20));imageStatus=label("No imported images — generated title cards will be used.",14);content.addView(imageStatus);
+        content.addView(label("3 / Offline images",20));imageStatus=label("No images — animated text cards will be used.",14);content.addView(imageStatus);
         button("Get Local Dream (Stable Diffusion)",v->link("https://github.com/xororz/local-dream/releases"));
         button("Open installed Local Dream",v->{Intent i=getPackageManager().getLaunchIntentForPackage(DREAM);if(i==null)message("Install Local Dream and its compatible model first.");else startActivity(i);});
         button("Import scene images (in order)",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,IMPORT);});
         button("Clear imported images",v->{for(File f:pictures)f.delete();pictures.clear();updateImages();});
-        preview=new ImageView(this);preview.setAdjustViewBounds(true);content.addView(preview,new LinearLayout.LayoutParams(-1,dp(190)));
+        preview=new ImageView(this);preview.setAdjustViewBounds(true);content.addView(preview,new LinearLayout.LayoutParams(-1,dp(320)));
         button("Generate scene PNG preview",v->makePreview());
         content.addView(label("4 / Local audio & video export",20));
         button("Generate neural narration (WAV)",v->generate(false,false));
-        button("Generate 720p narrated MP4",v->generate(true,false));
-        button("Generate 1080p narrated MP4",v->generate(true,true));
+        button("Generate 720 × 1280 reel",v->generate(true,false));
+        button("Generate 1080 × 1920 reel",v->generate(true,true));
         button("Save WAV",v->save(out("narration.wav"),"audio/wav"));
-        button("Save MP4",v->save(out("video.mp4"),"video/mp4"));
+        button("Save reel MP4",v->save(out("video.mp4"),"video/mp4"));
         button("Save subtitles",v->save(out("subtitles.srt"),"application/x-subrip"));
         button("Save preview image",v->save(out("preview.png"),"image/png"));
         Button stop=button("Cancel generation",v->{cancel.set(true);if(tts!=null)tts.stop();message("Cancelling…");});actions.remove(stop);
@@ -91,13 +95,30 @@ public final class MainActivity extends Activity {
             }).show();
         }catch(Exception e){message("Voice selection failed: "+e.getMessage());}
     }
+    private void makeOutline(){
+        String input=prompt.getText().toString().trim();if(input.isEmpty()){message("Enter a topic or source text first.");return;}
+        String topic=input.split("[\\r\\n]")[0].trim();if(topic.length()>80)topic=topic.substring(0,80);title.setText(topic);
+        ArrayList<String> lines=new ArrayList<>();
+        if(input.contains("\n")||input.length()>160){
+            for(String part:input.split("(?<=[.!?])\\s+|[\\r\\n]+")){
+                String line=part.trim();while(line.length()>220){int end=line.lastIndexOf(' ',220);if(end<1)end=220;lines.add(line.substring(0,end));line=line.substring(end).trim();}if(!line.isEmpty())lines.add(line);if(lines.size()>=20)break;
+            }
+        }else{
+            lines.add("What should you know about "+topic+"?");
+            lines.add("First, understand the problem and why it matters.");
+            lines.add("Next, identify the main components and how they interact.");
+            lines.add("Use a practical example to connect the concepts.");
+            lines.add("Finally, check the result and remember the key lesson.");
+        }
+        script.setText(String.join("\n",lines));message("Editable outline created. Add and verify topic-specific facts before rendering. This is a local template, not an AI language model.");
+    }
     private List<String> scenes(){
         ArrayList<String> list=new ArrayList<>();for(String line:script.getText().toString().split("\\r?\\n")){line=line.trim();if(!line.isEmpty()){if(line.length()>240)throw new IllegalArgumentException("Each scene must be at most 240 characters; split long lines.");list.add(line);}}
         if(list.isEmpty()||list.size()>60)throw new IllegalArgumentException("Enter between 1 and 60 narration lines.");
         return list;
     }
     private void makePreview(){
-        try{List<String> lines=scenes();Bitmap b=OfflineRenderer.card(title.getText().toString(),lines.get(0),0,lines.size(),1280,720,pictures.isEmpty()?null:pictures.get(0));try(FileOutputStream f=new FileOutputStream(out("preview.png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}preview.setImageBitmap(b);message("Scene preview generated locally.");}catch(Exception e){message(e.getMessage());}
+        try{List<String> lines=scenes();Bitmap b=OfflineRenderer.card(title.getText().toString(),lines.get(0),0,lines.size(),720,1280,pictures.isEmpty()?null:pictures.get(0));try(FileOutputStream f=new FileOutputStream(out("preview.png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}preview.setImageBitmap(b);message("Scene preview generated locally.");}catch(Exception e){message(e.getMessage());}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null)return;
@@ -113,7 +134,7 @@ public final class MainActivity extends Activity {
         }else if(request==EXPORT&&data.getData()!=null&&exportFile!=null){try(InputStream in=new FileInputStream(exportFile);OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("Cannot open destination");byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);message("Saved "+exportFile.getName());}catch(Exception e){message("Save failed: "+e.getMessage());}}
     }
     private void save(File f,String mime){if(!f.isFile()||f.length()==0){message("Generate this file first.");return;}exportFile=f;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(mime);i.putExtra(Intent.EXTRA_TITLE,f.getName());startActivityForResult(i,EXPORT);}
-    private void setBusy(boolean value){busy=value;for(Button b:actions)b.setEnabled(!value);title.setEnabled(!value);script.setEnabled(!value);if(value)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
+    private void setBusy(boolean value){busy=value;for(Button b:actions)b.setEnabled(!value);title.setEnabled(!value);script.setEnabled(!value);prompt.setEnabled(!value);if(value)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void generate(boolean video,boolean hd){
         if(busy)return;if(tts==null||voice==null||voice.isNetworkConnectionRequired()){message("Select a local Sherpa voice first. No robotic or cloud fallback.");return;}
         final List<String> lines;try{lines=scenes();}catch(Exception e){message(e.getMessage());return;}

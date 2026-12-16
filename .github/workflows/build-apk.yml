@@ -17,12 +17,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify and prepare Android SDK
-        shell: bash
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Verify Android SDK packages
         run: |
-          test -n "$ANDROID_HOME"
-          command -v sdkmanager
-          sdkmanager --install 'platforms;android-35' 'build-tools;34.0.0'
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
       - uses: gradle/actions/setup-gradle@v4
         with:

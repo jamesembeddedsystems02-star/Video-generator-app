@@ -1,8 +1,8 @@
-name: Build Android APK
+name: Build Reels Creator APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [reels-creator]
 permissions:
   contents: read
 jobs:
@@ -36,24 +36,24 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
           mkdir -p dist
-          cp "$APK" dist/Video-Studio-debug.apk
+          cp "$APK" dist/Reels-Creator-debug.apk
           cd dist
-          sha256sum Video-Studio-debug.apk > Video-Studio-debug.apk.sha256
+          sha256sum Reels-Creator-debug.apk > Reels-Creator-debug.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: HIL-Video-Studio-debug-APK
+          name: Reels-Creator-APK
           path: dist/
           if-no-files-found: error
   release:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/reels-creator'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: HIL-Video-Studio-debug-APK
+          name: Reels-Creator-APK
           path: dist
       - name: Publish validated debug prerelease
         env:
@@ -64,10 +64,10 @@ jobs:
         shell: bash
         run: |
           cd dist
-          sha256sum -c Video-Studio-debug.apk.sha256
-          TAG="v0.2.0-offline.${BUILD_NUMBER}"
+          sha256sum -c Reels-Creator-debug.apk.sha256
+          TAG="reels-v0.1.0-preview.${BUILD_NUMBER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Video-Studio-debug.apk Video-Studio-debug.apk.sha256 --clobber
+            gh release upload "$TAG" Reels-Creator-debug.apk Reels-Creator-debug.apk.sha256 --clobber
           else
-            gh release create "$TAG" Video-Studio-debug.apk Video-Studio-debug.apk.sha256 --target "$BUILD_SHA" --prerelease --title "Offline Video Studio preview ${BUILD_NUMBER}" --notes "Debug-signed offline APK. Requires a separately installed Sherpa-ONNX voice engine; optional Local Dream generates images. Local narrated slideshow MP4 rendering. Compilation, lint task and APK signature checks passed; device inference and rendering are not yet verified."
+            gh release create "$TAG" Reels-Creator-debug.apk Reels-Creator-debug.apk.sha256 --target "$BUILD_SHA" --prerelease --title "Reels Creator preview ${BUILD_NUMBER}" --notes "Debug-signed offline APK. Requires a separately installed Sherpa-ONNX voice engine; optional Local Dream generates images. Portrait animated image and text reels. Prompt outline is template-based; captions are scene-duration approximations. Compilation, lint task and APK signature checks passed; device inference and rendering are not yet verified."
           fi

@@ -65,9 +65,9 @@ jobs:
         run: |
           cd dist
           sha256sum -c Video-Studio-debug.apk.sha256
-          TAG="v0.1.0-preview.${BUILD_NUMBER}"
+          TAG="v0.2.0-offline.${BUILD_NUMBER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" Video-Studio-debug.apk Video-Studio-debug.apk.sha256 --clobber
           else
-            gh release create "$TAG" Video-Studio-debug.apk Video-Studio-debug.apk.sha256 --target "$BUILD_SHA" --prerelease --title "Video Studio preview ${BUILD_NUMBER}" --notes "Debug-signed APK. Requires the running Colab video backend. Compilation, lint task and APK signature checks passed; physical device and backend integration testing remain pending."
+            gh release create "$TAG" Video-Studio-debug.apk Video-Studio-debug.apk.sha256 --target "$BUILD_SHA" --prerelease --title "Offline Video Studio preview ${BUILD_NUMBER}" --notes "Debug-signed offline APK. Requires a separately installed Sherpa-ONNX voice engine; optional Local Dream generates images. Local narrated slideshow MP4 rendering. Compilation, lint task and APK signature checks passed; device inference and rendering are not yet verified."
           fi

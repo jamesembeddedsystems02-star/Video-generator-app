@@ -1,12 +1,19 @@
-# Knowledge Universe Video Studio
+# Knowledge Universe Offline Video Studio
 
-Android client for the existing password-protected Colab video generation backend (Kokoro ONNX, Cairo and FFmpeg).
+Version 0.2 preview. Native Android client with no INTERNET permission, no Colab, no server and no paid API.
 
-1. Run the previously supplied HIL_Video_Studio_Colab.ipynb in Google Colab with CPU runtime and a private password.
-2. Copy the HTTPS Gradio share URL into the app and sign in as studio.
-3. Generate narration, review the contact sheet, and render the video. Download MP4 and subtitles.
+## Initial setup (download once)
+- Install the official [Sherpa-ONNX Kokoro TTS engine APK](https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html) matching your phone architecture. Open it and configure the model. The studio connects through Android TextToSpeech and rejects voices that report a network requirement. Exact voice availability depends on the installed engine. No voice model is bundled in this APK.
+- Optional: install [Local Dream](https://github.com/xororz/local-dream/releases) and a compatible Stable Diffusion model. Generate images on your phone, save them, then import into the studio. Local Dream is a separate app, not an embedded inference engine.
 
-A running backend is required. This application does not render offline. The Colab notebook is distributed separately; no credentials or API keys belong in this public repository.
+## Workflow
+1. Connect Sherpa and select an offline voice.
+2. Enter a title and one narration sentence per line.
+3. Import images or generate a title-card PNG.
+4. Generate WAV or a narrated 720p (15 fps) / 1080p (30 fps) H.264/AAC MP4. The native renderer uses actual measured PCM durations for subtitles and scene timing.
+5. Save MP4, WAV, PNG and SRT using Android's document picker.
 
-## APK
-The GitHub Actions workflow runs compilation, lint, unit-test task, signature verification and checksum generation. Download the HIL-Video-Studio-debug-APK artifact from a successful run. Debug builds are for testing, not Play Store release. The unit-test task alone does not prove functional test coverage; device and backend integration tests remain necessary.
+The video renderer creates narrated slides with a moving timeline marker; it does not generate photorealistic video from a prompt. Device codecs, speed, thermal behavior and actual neural synthesis need physical-device testing. No dummy audio or cloud fallback. External companion models have their own licenses and device requirements.
+
+## Build
+GitHub Actions performs compilation, lint, the unit-test task, APK signature verification and checksum, then publishes a debug prerelease. There are not yet instrumented device tests. Debug keys can differ between CI runners; uninstall an older preview only after saving any local files if Android rejects an update.

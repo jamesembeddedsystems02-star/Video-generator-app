@@ -1,60 +1,151 @@
 package com.knowledgeuniverse.videostudio;
 
-import android.Manifest;
 import android.app.Activity;
-import android.app.DownloadManager;
+import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.graphics.Color;
+import android.graphics.*;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
-import android.text.InputType;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.view.View;
-import android.webkit.*;
+import android.view.WindowManager;
 import android.widget.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
-    private WebView browser;
-    private LinearLayout root, home;
-    private EditText serverInput;
-    private ProgressBar progress;
-    private Uri server;
-    private final int navy=Color.rgb(11,23,39), white=Color.rgb(241,246,252), teal=Color.rgb(52,211,153);
+    private static final String SHERPA="com.k2fsa.sherpa.onnx.tts.engine", DREAM="io.github.xororz.localdream";
+    private static final int IMPORT=40, EXPORT=41;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final AtomicBoolean cancel=new AtomicBoolean();
+    private final ArrayList<File> pictures=new ArrayList<>();
+    private final ArrayList<Button> actions=new ArrayList<>();
+    private EditText title,script; private TextView status,voiceStatus,imageStatus; private ImageView preview;
+    private TextToSpeech tts; private Voice voice; private boolean busy=false; private File exportFile;
+    private LinearLayout content;
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
-    private TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextColor(white);t.setTextSize(size);return t;}
-    private Button button(String s, View.OnClickListener click){Button b=new Button(this);b.setText(s);b.setMinHeight(dp(48));b.setAllCaps(false);b.setOnClickListener(click);return b;}
-    private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().setStatusBarColor(navy);getWindow().setNavigationBarColor(navy);showHome();}
-    private void showHome(){
-        if(browser!=null){browser.stopLoading();browser.destroy();browser=null;}
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(navy);setContentView(root);
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
-        home=new LinearLayout(this);home.setOrientation(LinearLayout.VERTICAL);home.setPadding(dp(22),dp(25),dp(22),dp(25));scroll.addView(home);
-        TextView brand=text("KNOWLEDGE UNIVERSE",13);brand.setTextColor(teal);home.addView(brand);
-        home.addView(text("Video Studio",32));TextView intro=text("Create narrated engineering videos with Kokoro and the Colab CPU backend.",16);intro.setPadding(0,dp(8),0,dp(22));home.addView(intro);
-        home.addView(text("Colab studio HTTPS link",16));
-        serverInput=new EditText(this);serverInput.setTextColor(white);serverInput.setHintTextColor(Color.LTGRAY);serverInput.setHint("https://…gradio.live");serverInput.setSingleLine(true);serverInput.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);serverInput.setText(getPreferences(MODE_PRIVATE).getString("server",""));home.addView(serverInput,new LinearLayout.LayoutParams(-1,dp(56)));
-        home.addView(button("Connect to video studio",v->connect()));
-        home.addView(button("Open Google Colab",v->openExternal(Uri.parse("https://colab.research.google.com/"))));
-        home.addView(button("Open studio in browser",v->{Uri u=validated(serverInput.getText().toString());if(u!=null)openExternal(u);}));
-        TextView guide=text("START HERE\n1. Run the supplied Colab notebook on CPU.\n2. Copy its HTTPS share link above.\n3. Sign in as studio using your chosen password.\n4. Generate narration and contact sheet.\n5. Approve and render the MP4.\n\nThe phone is a client, not an offline rendering engine. Keep Colab connected. Your link may expire. No payment or API key is built in.",16);guide.setPadding(0,dp(24),0,0);home.addView(guide);
+    private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xffeef4ff);return t;}
+    private Button button(String s,View.OnClickListener l){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setMinHeight(dp(48));b.setOnClickListener(l);content.addView(b);actions.add(b);return b;}
+    private EditText edit(String value,int lines){EditText e=new EditText(this);e.setTextColor(0xffeef4ff);e.setText(value);e.setMinLines(lines);e.setGravity(android.view.Gravity.TOP);content.addView(e);return e;}
+    private void message(String s){ui.post(()->{if(!isFinishing())status.setText(s);});}
+    private File out(String name){return new File(getFilesDir(),name);}
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);getWindow().setStatusBarColor(0xff0b1727);
+        ScrollView scroll=new ScrollView(this);content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(18),dp(20),dp(18),dp(24));content.setBackgroundColor(0xff0b1727);scroll.addView(content);setContentView(scroll);
+        TextView brand=label("KNOWLEDGE UNIVERSE • OFFLINE",13);brand.setTextColor(0xff34d399);content.addView(brand);
+        content.addView(label("AI Video Studio",30));content.addView(label("No cloud or Internet permission. Install the open-source voice and optional image engines once.",15));
+        content.addView(label("1 / Neural voice",20));voiceStatus=label("Kokoro / Sherpa engine not connected",14);content.addView(voiceStatus);
+        button("Get open-source Kokoro engine",v->link("https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html"));
+        button("Connect Sherpa-ONNX voice",v->connectVoice());
+        button("Choose installed voice",v->chooseVoice());
+        content.addView(label("2 / Script — one scene per line",20));
+        title=edit(getPreferences(MODE_PRIVATE).getString("title","HIL Testing"),1);
+        script=edit(getPreferences(MODE_PRIVATE).getString("script","Hardware in the loop connects a real electronic control unit to a simulated vehicle.\nThe simulator sends sensor signals and receives controller commands.\nEngineers measure the response and compare it with requirements."),5);
+        content.addView(label("3 / Offline images",20));imageStatus=label("No imported images — generated title cards will be used.",14);content.addView(imageStatus);
+        button("Get Local Dream (Stable Diffusion)",v->link("https://github.com/xororz/local-dream/releases"));
+        button("Open installed Local Dream",v->{Intent i=getPackageManager().getLaunchIntentForPackage(DREAM);if(i==null)message("Install Local Dream and its compatible model first.");else startActivity(i);});
+        button("Import scene images (in order)",v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,IMPORT);});
+        button("Clear imported images",v->{for(File f:pictures)f.delete();pictures.clear();updateImages();});
+        preview=new ImageView(this);preview.setAdjustViewBounds(true);content.addView(preview,new LinearLayout.LayoutParams(-1,dp(190)));
+        button("Generate scene PNG preview",v->makePreview());
+        content.addView(label("4 / Local audio & video export",20));
+        button("Generate neural narration (WAV)",v->generate(false,false));
+        button("Generate 720p narrated MP4",v->generate(true,false));
+        button("Generate 1080p narrated MP4",v->generate(true,true));
+        button("Save WAV",v->save(out("narration.wav"),"audio/wav"));
+        button("Save MP4",v->save(out("video.mp4"),"video/mp4"));
+        button("Save subtitles",v->save(out("subtitles.srt"),"application/x-subrip"));
+        button("Save preview image",v->save(out("preview.png"),"image/png"));
+        Button stop=button("Cancel generation",v->{cancel.set(true);if(tts!=null)tts.stop();message("Cancelling…");});actions.remove(stop);
+        status=label("Ready. Voice and image models require a one-time setup. Keep the screen on while rendering.",15);content.addView(status);
+        File[] existing=getFilesDir().listFiles((dir,n)->n.startsWith("scene-image-")&&n.endsWith(".jpg"));if(existing!=null){Arrays.sort(existing,Comparator.comparing(File::getName));pictures.addAll(Arrays.asList(existing));}updateImages();
     }
-    private Uri validated(String raw){try{Uri u=Uri.parse(raw.trim());if(!"https".equalsIgnoreCase(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null){toast("Enter a valid HTTPS studio link.");return null;}return u;}catch(Exception e){toast("Invalid studio link.");return null;}}
-    private boolean sameOrigin(Uri u){return u!=null&&server!=null&&"https".equalsIgnoreCase(u.getScheme())&&server.getHost().equalsIgnoreCase(u.getHost())&&port(server)==port(u);}
-    private int port(Uri u){return u.getPort()==-1?443:u.getPort();}
-    private void connect(){server=validated(serverInput.getText().toString());if(server==null)return;getPreferences(MODE_PRIVATE).edit().putString("server",server.toString()).apply();
-        root.removeAllViews();LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setPadding(dp(6),dp(4),dp(6),dp(4));bar.addView(button("Settings",v->showHome()),new LinearLayout.LayoutParams(0,dp(52),1));bar.addView(button("Reload",v->browser.reload()),new LinearLayout.LayoutParams(0,dp(52),1));bar.addView(button("Browser",v->openExternal(server)),new LinearLayout.LayoutParams(0,dp(52),1));root.addView(bar);
-        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress,new LinearLayout.LayoutParams(-1,dp(4)));
-        browser=new WebView(this);browser.setBackgroundColor(navy);root.addView(browser,new LinearLayout.LayoutParams(-1,0,1));
-        WebSettings settings=browser.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);settings.setSupportMultipleWindows(false);settings.setSafeBrowsingEnabled(true);CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false);
-        browser.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){if(!request.isForMainFrame())return false;Uri u=request.getUrl();if(sameOrigin(u))return false;if("https".equalsIgnoreCase(u.getScheme()))openExternal(u);return true;}@Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError e){if(req.isForMainFrame())toast("Studio unavailable. Check that the Colab session is still running.");}});
-        browser.setWebChromeClient(new WebChromeClient(){@Override public void onProgressChanged(WebView v,int p){progress.setProgress(p);progress.setVisibility(p==100?View.GONE:View.VISIBLE);}});
-        browser.setDownloadListener((url,userAgent,contentDisposition,mimetype,len)->{Uri u=Uri.parse(url);if(!sameOrigin(u)){toast("Use the Browser button to download this file.");return;}if(Build.VERSION.SDK_INT<=28&&checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},101);toast("Allow storage and tap download again.");return;}try{DownloadManager.Request r=new DownloadManager.Request(u);String name=URLUtil.guessFileName(url,contentDisposition,mimetype).replaceAll("[^a-zA-Z0-9._-]","_");if(name.length()==0)name="video_file";String cookies=CookieManager.getInstance().getCookie(url);if(cookies!=null)r.addRequestHeader("Cookie",cookies);if(userAgent!=null)r.addRequestHeader("User-Agent",userAgent);if(mimetype!=null)r.setMimeType(mimetype);r.setTitle(name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,name);((DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(r);toast("Download started: "+name);}catch(Exception e){toast("Download failed; use browser instead.");}});
-        browser.loadUrl(server.toString());
+    private void link(String url){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception ex){message("No browser installed.");}}
+    private void updateImages(){imageStatus.setText(pictures.isEmpty()?"No imported images — generated title cards will be used.":pictures.size()+" local scene images (reused in order if necessary).");}
+    private void connectVoice(){
+        if(tts!=null){tts.shutdown();tts=null;voice=null;}voiceStatus.setText("Connecting…");
+        try{getPackageManager().getPackageInfo(SHERPA,0);}catch(Exception e){voiceStatus.setText("Install the official Sherpa-ONNX TTS engine APK with Kokoro first.");return;}
+        tts=new TextToSpeech(this,result->ui.post(()->{
+            if(result!=TextToSpeech.SUCCESS||tts==null){voiceStatus.setText("Voice initialization failed. Open the Sherpa engine and check its model.");return;}
+            chooseVoice();
+        }),SHERPA);
     }
-    private void openExternal(Uri u){try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){toast("No browser available.");}}
-    @Override public void onBackPressed(){if(browser!=null&&browser.canGoBack())browser.goBack();else if(browser!=null)showHome();else super.onBackPressed();}
-    @Override protected void onDestroy(){if(browser!=null){browser.stopLoading();browser.destroy();browser=null;}super.onDestroy();}
+    private void chooseVoice(){
+        if(tts==null){message("Connect the Sherpa engine first.");return;}
+        try{
+            Set<Voice> set=tts.getVoices();ArrayList<Voice> local=new ArrayList<>();
+            if(set!=null)for(Voice v:set)if(!v.isNetworkConnectionRequired())local.add(v);
+            local.sort(Comparator.comparing(Voice::getName));
+            if(local.isEmpty()){message("No installed offline voices found. Configure a model in Sherpa first.");return;}
+            String[] names=new String[local.size()];for(int i=0;i<names.length;i++)names[i]=local.get(i).getName()+" ("+local.get(i).getLocale()+")";
+            new AlertDialog.Builder(this).setTitle("Select offline voice").setItems(names,(d,i)->{
+                Voice selected=local.get(i);if(tts.setVoice(selected)!=TextToSpeech.SUCCESS){message("Voice selection failed.");return;}
+                voice=selected;voiceStatus.setText("Offline voice: "+selected.getName());message("Voice selected. Speed 0.96; no pitch shifting.");
+            }).show();
+        }catch(Exception e){message("Voice selection failed: "+e.getMessage());}
+    }
+    private List<String> scenes(){
+        ArrayList<String> list=new ArrayList<>();for(String line:script.getText().toString().split("\\r?\\n")){line=line.trim();if(!line.isEmpty()){if(line.length()>240)throw new IllegalArgumentException("Each scene must be at most 240 characters; split long lines.");list.add(line);}}
+        if(list.isEmpty()||list.size()>60)throw new IllegalArgumentException("Enter between 1 and 60 narration lines.");
+        return list;
+    }
+    private void makePreview(){
+        try{List<String> lines=scenes();Bitmap b=OfflineRenderer.card(title.getText().toString(),lines.get(0),0,lines.size(),1280,720,pictures.isEmpty()?null:pictures.get(0));try(FileOutputStream f=new FileOutputStream(out("preview.png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}preview.setImageBitmap(b);message("Scene preview generated locally.");}catch(Exception e){message(e.getMessage());}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null)return;
+        if(request==IMPORT){
+            ArrayList<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());
+            for(Uri uri:uris){if(pictures.size()>=60)break;try{
+                BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;try(InputStream in=getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(in,null,o);}
+                o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>2048)o.inSampleSize*=2;o.inJustDecodeBounds=false;
+                Bitmap b;try(InputStream in=getContentResolver().openInputStream(uri)){b=BitmapFactory.decodeStream(in,null,o);}if(b==null)throw new IOException("Unsupported image");
+                File target=new File(getFilesDir(),String.format(Locale.US,"scene-image-%03d.jpg",pictures.size()));try(FileOutputStream f=new FileOutputStream(target)){if(!b.compress(Bitmap.CompressFormat.JPEG,92,f))throw new IOException("Image encoding failed");}finally{b.recycle();}pictures.add(target);
+            }catch(Exception e){message("Image import failed: "+e.getMessage());}}
+            updateImages();
+        }else if(request==EXPORT&&data.getData()!=null&&exportFile!=null){try(InputStream in=new FileInputStream(exportFile);OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("Cannot open destination");byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);message("Saved "+exportFile.getName());}catch(Exception e){message("Save failed: "+e.getMessage());}}
+    }
+    private void save(File f,String mime){if(!f.isFile()||f.length()==0){message("Generate this file first.");return;}exportFile=f;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(mime);i.putExtra(Intent.EXTRA_TITLE,f.getName());startActivityForResult(i,EXPORT);}
+    private void setBusy(boolean value){busy=value;for(Button b:actions)b.setEnabled(!value);title.setEnabled(!value);script.setEnabled(!value);if(value)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
+    private void generate(boolean video,boolean hd){
+        if(busy)return;if(tts==null||voice==null||voice.isNetworkConnectionRequired()){message("Select a local Sherpa voice first. No robotic or cloud fallback.");return;}
+        final List<String> lines;try{lines=scenes();}catch(Exception e){message(e.getMessage());return;}
+        final String name=title.getText().toString().trim();if(name.isEmpty()||name.length()>80){message("Title must have 1–80 characters.");return;}
+        final List<File> imgs=new ArrayList<>(pictures);getPreferences(MODE_PRIVATE).edit().putString("title",name).putString("script",script.getText().toString()).apply();
+        cancel.set(false);setBusy(true);worker.submit(()->{
+            File temp=out("work-"+System.nanoTime());try{
+                if(!temp.mkdir())throw new IOException("Cannot create work directory");
+                ArrayList<OfflineRenderer.Pcm> audio=new ArrayList<>();
+                tts.setSpeechRate(0.96f);
+                for(int i=0;i<lines.size();i++){if(cancel.get())throw new IOException("Cancelled");message("Synthesizing scene "+(i+1)+" / "+lines.size());
+                    File wav=new File(temp,"line-"+i+".wav");CountDownLatch done=new CountDownLatch(1);AtomicBoolean ok=new AtomicBoolean(false);String id="scene-"+i;
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+                        @Override public void onStart(String u){}
+                        @Override public void onDone(String u){if(id.equals(u)){ok.set(true);done.countDown();}}
+                        @Override public void onError(String u){if(id.equals(u))done.countDown();}
+                        @Override public void onStop(String u,boolean interrupted){if(id.equals(u))done.countDown();}
+                    });
+                    if(tts.synthesizeToFile(lines.get(i),new Bundle(),wav,id)!=TextToSpeech.SUCCESS)throw new IOException("TTS request rejected");
+                    long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(3);
+                    while(!done.await(250,TimeUnit.MILLISECONDS)){if(cancel.get()||System.nanoTime()>deadline){tts.stop();throw new IOException("Voice generation cancelled or timed out");}}
+                    if(!ok.get())throw new IOException("Voice engine failed at scene "+(i+1));
+                    audio.add(OfflineRenderer.readWav(wav));
+                }
+                OfflineRenderer.render(name,lines,imgs,audio,temp,video,hd,cancel,this::message);
+                publish(new File(temp,"narration.wav"),out("narration.wav"));publish(new File(temp,"subtitles.srt"),out("subtitles.srt"));
+                if(video)publish(new File(temp,"video.mp4"),out("video.mp4"));
+                else out("video.mp4").delete();
+                message(video?"Video and audio generated locally. Use Save MP4 / WAV / subtitles.":"Neural narration generated. Use Save WAV.");
+            }catch(Exception e){message("Generation failed: "+e.getMessage());}finally{File[] fs=temp.listFiles();if(fs!=null)for(File f:fs)f.delete();temp.delete();ui.post(()->{if(!isFinishing())setBusy(false);});}
+        });
+    }
+    private static void publish(File source,File target)throws IOException{if(!source.isFile()||source.length()==0)throw new IOException("Missing output "+source.getName());if(!source.renameTo(target)){try(InputStream in=new FileInputStream(source);OutputStream out=new FileOutputStream(target)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}}
+    @Override protected void onDestroy(){cancel.set(true);worker.shutdownNow();if(tts!=null){tts.stop();tts.shutdown();}super.onDestroy();}
 }

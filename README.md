@@ -1,4 +1,6 @@
-# Knowledge Universe Offline Video Studio
+# Knowledge Universe Offline Video Studio for Android
+
+Native Android offline narrated video and subtitle creator: local text-to-speech integration, image-based scenes, WAV, SRT and H.264/AAC MP4 export. No cloud API required.
 
 Version 0.2 preview. Native Android client with no INTERNET permission, no Colab, no server and no paid API.
 
@@ -17,3 +19,7 @@ The video renderer creates narrated slides with a moving timeline marker; it doe
 
 ## Build
 GitHub Actions performs compilation, lint, the unit-test task, APK signature verification and checksum, then publishes a debug prerelease. There are not yet instrumented device tests. Debug keys can differ between CI runners; uninstall an older preview only after saving any local files if Android rejects an update.
+
+## Related projects
+
+- [AI Reels Studio — Offline Android Reels and Shorts Video Editor](https://github.com/jamesembeddedsystems02-star/AI-video-and-reels-generator)
